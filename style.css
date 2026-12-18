@@ -102,6 +102,65 @@ input.short { flex: 0 0 5em !important; text-align: center; }
 .card img { object-fit: contain; border-radius: 12px; }
 .card .label { font-size: min(9vh, 7vw); font-weight: bold; padding: 0 0 3vh; }
 
+/* ---- クイズ ---- */
+.quiz { display: none; flex: 1; flex-direction: column; align-items: center; justify-content: center; padding: 0 16px 24px; min-height: 0; }
+#flash.quiz-mode .stage { display: none; }
+#flash.quiz-mode .quiz { display: flex; }
+.quiz-question { font-size: min(7vh, 7vw); font-weight: bold; margin: 0 0 3vh; text-align: center; }
+.quiz-question .name { color: var(--zunda-dark); }
+.quiz-choices { display: flex; gap: 5vw; justify-content: center; align-items: center; width: 100%; flex: 1; max-height: 64vh; }
+.choice {
+  position: relative; width: min(38vw, 46vh); aspect-ratio: 1; background: var(--card); border-radius: 28px;
+  border: 0; padding: 0; cursor: pointer; display: flex; align-items: center; justify-content: center;
+  box-shadow: 0 8px 0 rgba(0,0,0,.06), 0 10px 30px rgba(0,0,0,.08);
+  transition: transform .35s, opacity .35s, box-shadow .35s; -webkit-tap-highlight-color: transparent;
+}
+.choice .visual { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; overflow: hidden; border-radius: 28px; }
+.choice .emoji { font-size: min(24vw, 32vh); line-height: 1; }
+.choice .text { font-size: min(22vw, 30vh); font-weight: bold; line-height: 1; }
+.choice .text.long { font-size: min(9vw, 12vh); }
+.choice svg, .choice img { width: 86%; height: 86%; object-fit: contain; }
+@media (orientation: portrait) {
+  .quiz-choices { flex-direction: column; gap: 4vh; max-height: none; }
+  .choice { width: min(52vw, 30vh); }
+  .quiz-question { font-size: min(6vh, 6.4vw); }
+}
+
+/* 2秒たったら：正解のカードが「こっちだよ！」 */
+.choice.hint {
+  z-index: 2; animation: hintBounce .9s ease-in-out infinite;
+  box-shadow: 0 0 0 8px #ffd54f, 0 0 40px 12px rgba(255, 213, 79, .8);
+}
+.choice.hint::before, .choice.right::before {
+  content: "👉"; position: absolute; top: 50%; left: -1.05em; transform: translateY(-50%);
+  font-size: min(10vw, 12vh); animation: pointSide .6s ease-in-out infinite alternate;
+}
+@keyframes hintBounce {
+  0%, 100% { transform: scale(1.1) rotate(0); }
+  25% { transform: scale(1.2) rotate(-4deg); }
+  50% { transform: scale(1.25) translateY(-12px); }
+  75% { transform: scale(1.2) rotate(4deg); }
+}
+.choice.dim { opacity: .3; transform: scale(.8); pointer-events: none; }
+.choice.right {
+  z-index: 3; animation: none; transform: scale(1.2);
+  box-shadow: 0 0 0 10px #8bc34a, 0 0 50px 16px rgba(139, 195, 74, .7);
+}
+.choice.right::before { content: "⭕"; animation: none; top: -0.35em; left: auto; right: -0.35em; transform: none; }
+@keyframes pointSide { from { transform: translate(-10px, -50%); } to { transform: translate(6px, -50%); } }
+.choice.gone { opacity: 0; transform: scale(.5); }
+
+.confetti { position: fixed; inset: 0; pointer-events: none; overflow: hidden; z-index: 11; }
+.confetti span {
+  position: absolute; left: 50%; top: 50%; font-size: 2.4rem;
+  animation: burst 1.4s cubic-bezier(.15,.7,.3,1) forwards;
+}
+@keyframes burst {
+  0% { transform: translate(-50%, -50%) scale(.3); opacity: 1; }
+  70% { opacity: 1; }
+  100% { transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy))) scale(1.2) rotate(var(--rot)); opacity: 0; }
+}
+
 .overlay {
   position: fixed; inset: 0; background: rgba(244,251,239,.92); display: none;
   align-items: center; justify-content: center; z-index: 10;

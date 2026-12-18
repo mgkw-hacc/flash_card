@@ -13,7 +13,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const SETTINGS_KEY = 'flashcard.settings.v1';
 const DEFAULTS = {
   interval: 0.8, count: 0, volume: 0.9,
-  shuffle: true, showLabel: true, voice: true, manual: false,
+  shuffle: true, showLabel: true, voice: true, manual: false, quiz: true,
   selected: ['animals'],
 };
 let settings = { ...DEFAULTS, ...JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}') };
@@ -39,18 +39,18 @@ function expandSet(set) {
   if (set.generator === 'kana') {
     return [...set.chars].map((ch) => {
       const id = ch.codePointAt(0).toString(16);
-      return { id, label: ch, reading: ch, show: { type: 'text', value: ch }, audio: audio(id) };
+      return { id, label: ch, reading: ch, show: { type: 'text', value: ch }, audio: audio(id), qAudio: audio('q_' + id) };
     });
   }
   if (set.generator === 'dots') {
     const cards = [];
     for (let n = set.min; n <= set.max; n++) {
-      cards.push({ id: String(n), label: String(n), reading: String(n), show: { type: 'dots', value: n }, audio: audio(n) });
+      cards.push({ id: String(n), label: String(n), reading: String(n), show: { type: 'dots', value: n }, audio: audio(n), qAudio: audio('q_' + n) });
     }
     return cards;
   }
   return set.cards.map((c) => ({
-    id: c.id, label: c.label, reading: c.reading ?? c.label, show: normalizeShow(c), audio: audio(c.id),
+    id: c.id, label: c.label, reading: c.reading ?? c.label, show: normalizeShow(c), audio: audio(c.id), qAudio: audio('q_' + c.id),
   }));
 }
 
@@ -282,7 +282,7 @@ function bindSettings() {
   $('#setVolume').value = settings.volume;
   $('#setVolume').oninput = (e) => { settings.volume = Number(e.target.value); if (gainNode) gainNode.gain.value = settings.volume; saveSettings(); };
 
-  const toggles = { setShuffle: 'shuffle', setLabel: 'showLabel', setVoice: 'voice', setManual: 'manual' };
+  const toggles = { setShuffle: 'shuffle', setLabel: 'showLabel', setVoice: 'voice', setManual: 'manual', setQuiz: 'quiz' };
   for (const [id, key] of Object.entries(toggles)) {
     const el = $('#' + id);
     el.checked = settings[key];
@@ -317,7 +317,7 @@ function shuffle(a) {
 
 function buildPlaylist() {
   const sel = new Set(settings.selected);
-  let cards = allDecks().filter((d) => sel.has(d.id)).flatMap((d) => d.cards);
+  let cards = allDecks().filter((d) => sel.has(d.id)).flatMap((d) => d.cards.map((c) => ({ ...c, deckId: d.id })));
   if (settings.shuffle) cards = shuffle([...cards]);
   if (settings.count > 0) cards = cards.slice(0, settings.count);
   // ドットの配置などは事前に作っておき、表示の瞬間に計算しない
@@ -344,7 +344,8 @@ async function startFlash(cards = buildPlaylist()) {
   ensureAudio();
   stopRun();
   const token = {};
-  run = { token, cards, i: -1, paused: false, timer: null, nextAt: 0 };
+  run = { token, cards, i: -1, paused: false, timer: null, nextAt: 0, quiz: settings.quiz ? buildQuiz(cards) : [] };
+  $('#flash').classList.remove('quiz-mode');
   showScreen('flash');
   $('#card').innerHTML = '';
   updateProgress();
@@ -356,6 +357,10 @@ async function startFlash(cards = buildPlaylist()) {
   if (settings.voice) {
     tasks.push(loadBuffer(phrases.start), loadBuffer(phrases.end));
     for (const c of cards) if (c.audio) tasks.push(loadBuffer(c.audio));
+    if (run.quiz.length) {
+      for (const k of QUIZ_PHRASES) tasks.push(loadBuffer(phrases[k]));
+      for (const q of run.quiz) if (q.answer.qAudio) tasks.push(loadBuffer(q.answer.qAudio));
+    }
   }
   for (const c of cards) {
     if (c.show.type === 'image') {
@@ -441,6 +446,7 @@ async function finish() {
   const token = run.token;
   await sleep(300);
   if (run?.token !== token) return;
+  if (run.quiz.length) return runQuiz(cards);
   overlay('おしまい！\nよくがんばったね', [
     ['もういちど', () => startFlash(settings.shuffle ? shuffle([...cards]) : cards), 'primary'],
     ['ほかのカード', exitFlash],
@@ -457,8 +463,148 @@ function stopRun() {
 function exitFlash() {
   stopRun();
   hideOverlay();
+  $('#flash').classList.remove('quiz-mode');
   if (document.fullscreenElement) document.exitFullscreen?.();
   showScreen('home');
+}
+
+/* ---------------- クイズ（ぜったいに まちがえさせない 2たく） ---------------- */
+
+const QUIZ_COUNT = 3;
+const HINT_DELAY_MS = 2000;      // 問題を読み終えてから、ヒントを出すまで
+const REPEAT_HINT_MS = 6000;     // それでも答えないときに、問題文とヒントを繰り返す間隔
+const QUIZ_PHRASES = ['quiz', 'hint', 'correct1', 'correct2', 'correct3', 'quizEnd'];
+// まちがいの選択肢は、子どもが一目で見分けられる絵のセットから選ぶ
+const DISTRACTOR_DECKS = ['animals', 'fruits', 'vehicles'];
+
+function buildQuiz(cards) {
+  const byLabel = new Map();
+  for (const c of shuffle([...cards])) if (!byLabel.has(c.label)) byLabel.set(c.label, c);
+  return [...byLabel.values()].slice(0, QUIZ_COUNT).map((answer) => {
+    let pool = builtinDecks
+      .filter((d) => DISTRACTOR_DECKS.includes(d.id) && d.id !== answer.deckId)
+      .flatMap((d) => d.cards)
+      .filter((c) => c.label !== answer.label);
+    const wrong = pool[Math.floor(Math.random() * pool.length)];
+    return {
+      answer, wrong, answerFirst: Math.random() < 0.5,
+      answerHtml: visualHtml(answer.show), wrongHtml: visualHtml(wrong.show),
+    };
+  });
+}
+
+const playPhrase = (key) => (settings.voice && phrases[key] ? playUrl(phrases[key]) : Promise.resolve(0));
+
+async function speakQuestion(q) {
+  if (!settings.voice) return 0;
+  const buf = q.answer.qAudio && (await bufferCache.get(q.answer.qAudio));
+  if (buf) return playUrl(q.answer.qAudio);
+  speakSynth(`${q.answer.reading}は どっちかな？`);
+  return 1.6;
+}
+
+function confetti(n = 28) {
+  const box = $('#confetti');
+  const marks = ['⭐', '✨', '🎉', '🌟', '🎊', '💮'];
+  for (let i = 0; i < n; i++) {
+    const s = document.createElement('span');
+    s.textContent = marks[i % marks.length];
+    const a = Math.random() * Math.PI * 2, d = 25 + Math.random() * 30;
+    s.style.setProperty('--dx', `${Math.cos(a) * d}vw`);
+    s.style.setProperty('--dy', `${Math.sin(a) * d}vh`);
+    s.style.setProperty('--rot', `${Math.random() * 720 - 360}deg`);
+    s.style.animationDelay = `${Math.random() * 0.15}s`;
+    box.appendChild(s);
+    setTimeout(() => s.remove(), 1700);
+  }
+}
+
+function askQuestion(q, qi, total) {
+  const token = run.token;
+  const alive = () => run?.token === token;
+  return new Promise((resolve) => {
+    $('#quizQuestion').innerHTML = `<span class="name">${esc(q.answer.label)}</span> は どっちかな？`;
+    $('#counter').textContent = `もんだい ${qi + 1}/${total}`;
+    $('#progressFill').style.width = `${(qi / total) * 100}%`;
+
+    const mk = (html) => {
+      const b = document.createElement('button');
+      b.className = 'choice';
+      b.innerHTML = `<div class="visual">${html}</div>`;
+      return b;
+    };
+    const right = mk(q.answerHtml);
+    const wrong = mk(q.wrongHtml);
+    right.setAttribute('aria-label', q.answer.label);
+    wrong.setAttribute('aria-label', q.wrong.label);
+    const box = $('#quizChoices');
+    box.innerHTML = '';
+    q.answerFirst ? box.append(right, wrong) : box.append(wrong, right);
+
+    let done = false, hintTimer = null, repeatTimer = null;
+    const clear = () => { clearTimeout(hintTimer); clearInterval(repeatTimer); };
+
+    // 「こっちだよ！」：正解がはねて大きくなる。答えないあいだは問題文とヒントをくりかえす
+    const showHint = (strong) => {
+      if (done || !alive()) return clear();
+      right.classList.add('hint');
+      if (strong) wrong.classList.add('dim');
+      playPhrase('hint');
+      if (repeatTimer) return;
+      repeatTimer = setInterval(async () => {
+        if (done || !alive()) return clear();
+        wrong.classList.add('dim');
+        const d = await speakQuestion(q);
+        setTimeout(() => { if (!done && alive()) playPhrase('hint'); }, d * 1000 + 300);
+      }, REPEAT_HINT_MS);
+    };
+
+    // まちがえても「ブブー」はなし。すぐに正解を教える
+    wrong.onclick = () => { if (!done) { clearTimeout(hintTimer); showHint(true); } };
+
+    right.onclick = async () => {
+      if (done) return;
+      done = true;
+      clear();
+      right.classList.remove('hint');
+      right.classList.add('right');
+      wrong.classList.add('gone');
+      confetti();
+      const d = await playPhrase(`correct${(qi % 3) + 1}`);
+      await sleep(Math.max(1600, d * 1000 + 500));
+      if (alive()) resolve();
+    };
+
+    speakQuestion(q).then((d) => {
+      if (!done && alive()) hintTimer = setTimeout(() => showHint(false), d * 1000 + HINT_DELAY_MS);
+    });
+  });
+}
+
+async function runQuiz(cards) {
+  const token = run.token;
+  const alive = () => run?.token === token;
+  const quiz = run.quiz;
+
+  overlay('つぎは クイズだよ！');
+  const d = await playPhrase('quiz');
+  await sleep(Math.max(1200, d * 1000 + 300));
+  if (!alive()) return;
+  $('#flash').classList.add('quiz-mode');
+  hideOverlay();
+
+  for (let i = 0; i < quiz.length; i++) {
+    await askQuestion(quiz[i], i, quiz.length);
+    if (!alive()) return;
+  }
+
+  $('#progressFill').style.width = '100%';
+  confetti(40);
+  playPhrase('quizEnd');
+  overlay('ぜんぶ せいかい！\nてんさい！', [
+    ['もういちど', () => startFlash(settings.shuffle ? shuffle([...cards]) : cards), 'primary'],
+    ['ほかのカード', exitFlash],
+  ]);
 }
 
 /* ---------------- 自作カードのエディタ ---------------- */

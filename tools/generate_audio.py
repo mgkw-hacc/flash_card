@@ -6,7 +6,10 @@
     python3 tools/generate_audio.py --force    # すべて作り直す
     python3 tools/generate_audio.py --speaker 3 --speed 1.2
 
-出力: audio/<setId>/<cardId>.m4a（AAC, macOS 標準の afconvert で変換）
+出力: audio/<setId>/<cardId>.m4a      カードの読み上げ
+      audio/<setId>/q_<cardId>.m4a    クイズの問題文（「〇〇はどっちかな？」）
+      audio/phrases/<key>.m4a         決まり文句
+（AAC, macOS 標準の afconvert で変換）
 """
 import argparse
 import json
@@ -82,7 +85,10 @@ def main():
     jobs = [(text, ROOT / "audio/phrases" / f"{key}.m4a") for key, text in data["phrases"].items()]
     for card_set in data["sets"]:
         for card in expand_cards(card_set):
-            jobs.append((card["reading"], ROOT / "audio" / card_set["id"] / f"{card['id']}.m4a"))
+            folder = ROOT / "audio" / card_set["id"]
+            jobs.append((card["reading"], folder / f"{card['id']}.m4a"))
+            # クイズの問題文（「いぬはどっちかな？」）
+            jobs.append((f"{card['reading']}はどっちかな？", folder / f"q_{card['id']}.m4a"))
 
     made = 0
     for i, (text, path) in enumerate(jobs, 1):

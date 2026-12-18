@@ -43,6 +43,7 @@
       <label><input type="checkbox" id="setLabel"> なまえをひょうじ</label>
       <label><input type="checkbox" id="setVoice"> よみあげ</label>
       <label><input type="checkbox" id="setManual"> てめくり（タップでつぎへ）</label>
+      <label><input type="checkbox" id="setQuiz"> おわったらクイズ（3もん）</label>
     </div>
   </div>
 
@@ -70,6 +71,11 @@
   <div id="stage" class="stage">
     <div id="card" class="card"></div>
   </div>
+  <div id="quiz" class="quiz">
+    <p id="quizQuestion" class="quiz-question"></p>
+    <div id="quizChoices" class="quiz-choices"></div>
+  </div>
+  <div id="confetti" class="confetti"></div>
   <div id="overlay" class="overlay">
     <div class="overlay-box">
       <p id="overlayMsg"></p>
