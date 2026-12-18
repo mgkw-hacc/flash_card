@@ -12,7 +12,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const SETTINGS_KEY = 'flashcard.settings.v1';
 const DEFAULTS = {
-  interval: 0.8, count: 0, volume: 0.9,
+  interval: 0.8, volume: 0.9,
   shuffle: true, showLabel: true, voice: true, manual: false, quiz: true,
   selected: ['animals-1'],
 };
@@ -312,12 +312,15 @@ function renderHome() {
     }
     grid.appendChild(section);
   }
-  $('#startBtn').disabled = settings.selected.length === 0;
+  const n = settings.selected.length;
+  $('#selCount').textContent = n ? `${n}セット えらんだよ` : 'セットをえらんでね';
+  $('#doneBtn').disabled = n === 0;
 }
 
 function deckTile(d, sel) {
   const el = document.createElement('div');
   el.className = 'deck' + (sel.has(d.id) ? ' selected' : '');
+  if (sel.has(d.id)) el.dataset.order = settings.selected.indexOf(d.id) + 1;
   el.innerHTML = `<div class="icon">${esc(d.icon || '🃏')}</div><div class="name">${esc(d.title)}</div><div class="num">${d.cards.length}まい</div>`;
   if (d.custom) {
     const b = document.createElement('button');
@@ -340,8 +343,6 @@ function bindSettings() {
   iv.value = settings.interval; showIv();
   iv.oninput = () => { settings.interval = Number(iv.value); showIv(); saveSettings(); };
 
-  $('#setCount').value = String(settings.count);
-  $('#setCount').onchange = (e) => { settings.count = Number(e.target.value); saveSettings(); };
   $('#setVolume').value = settings.volume;
   $('#setVolume').oninput = (e) => { settings.volume = Number(e.target.value); if (gainNode) gainNode.gain.value = settings.volume; saveSettings(); };
 
@@ -378,17 +379,78 @@ function shuffle(a) {
   return a;
 }
 
-function buildPlaylist() {
-  const sel = new Set(settings.selected);
-  let cards = allDecks().filter((d) => sel.has(d.id)).flatMap((d) => d.cards.map((c) => ({ ...c, deckId: d.id, category: d.category ?? d.id })));
-  if (settings.shuffle) cards = shuffle([...cards]);
-  if (settings.count > 0) cards = cards.slice(0, settings.count);
-  // ドットの配置などは事前に作っておき、表示の瞬間に計算しない
+/** えらんだ順のセット */
+const selectedDecks = () => settings.selected.map((id) => allDecks().find((d) => d.id === id)).filter(Boolean);
+
+/** 1セット分のカード（ドットの配置などは事前に作っておき、表示の瞬間に計算しない） */
+function deckPlaylist(deck) {
+  let cards = deck.cards.map((c) => ({ ...c, deckId: deck.id, category: deck.category ?? deck.id }));
+  if (settings.shuffle) cards = shuffle(cards);
   return cards.map((c) => ({ ...c, html: visualHtml(c.show) }));
 }
 
-function overlay(msg, buttons = []) {
+/* セットを じゅんばんに：フラッシュ → クイズ → つぎへすすむ？ → … */
+let plan = null;
+
+function renderReady() {
+  const decks = selectedDecks();
+  $('#readyList').innerHTML = decks.map((d) => `<li><span class="icon">${esc(d.icon || '🃏')}</span>${esc(d.title)}</li>`).join('');
+  $('#startBtn').disabled = decks.length === 0;
+}
+
+function startPlan() {
+  const decks = selectedDecks();
+  if (!decks.length) return toast('セットをえらんでね');
+  plan = { decks, index: 0 };
+  startSession(0);
+}
+
+function startSession(i) {
+  plan.index = i;
+  startFlash(deckPlaylist(plan.decks[i]));
+}
+
+const currentDeck = () => plan?.decks[plan.index];
+const sessionLabel = () => {
+  const d = currentDeck();
+  return d ? `${d.icon} ${d.title}（${plan.index + 1}/${plan.decks.length}）` : '';
+};
+
+async function afterSession(quizDone) {
+  const token = run.token;
+  const alive = () => run?.token === token;
+  $('#progressFill').style.width = '100%';
+  const again = ['もういちど', () => startSession(plan.index)];
+  const last = plan.index >= plan.decks.length - 1;
+
+  if (!last) {
+    const next = plan.decks[plan.index + 1];
+    if (quizDone) confetti(40);
+    overlay(quizDone ? 'ぜんぶ せいかい！\nてんさい！' : 'おしまい！\nよくがんばったね', [
+      ['▶ つぎへすすむ', () => startSession(plan.index + 1), 'primary big'],
+      again,
+      ['おわる', exitFlash],
+    ], `つぎは ${next.icon} ${next.title}`);
+    const d = await playPhrase(quizDone ? 'quizEnd' : 'end');
+    await sleep(d * 1000 + 250);
+    if (alive()) playPhrase('next');
+  } else {
+    confetti(60);
+    overlay('ぜんぶ おわったよ！\nよくがんばったね', [
+      ['さいしょから', () => startSession(0), 'primary'],
+      ['おわる', exitFlash],
+    ], `${plan.decks.length}セット クリア！`);
+    if (quizDone) {
+      const d = await playPhrase('quizEnd');
+      await sleep(d * 1000 + 250);
+    }
+    if (alive()) playPhrase('allDone');
+  }
+}
+
+function overlay(msg, buttons = [], sub = '') {
   $('#overlayMsg').textContent = msg;
+  $('#overlaySub').textContent = sub;
   const box = $('#overlayActions');
   box.innerHTML = '';
   for (const [label, fn, cls] of buttons) {
@@ -402,8 +464,7 @@ function overlay(msg, buttons = []) {
 }
 const hideOverlay = () => $('#overlay').classList.remove('show');
 
-async function startFlash(cards = buildPlaylist()) {
-  if (!cards.length) return toast('カードをえらんでね');
+async function startFlash(cards) {
   ensureAudio();
   stopRun();
   const token = {};
@@ -415,15 +476,12 @@ async function startFlash(cards = buildPlaylist()) {
   $('#pauseBtn').textContent = '⏸';
 
   // 音声と画像をまとめて先読み（高速めくりでも遅れないように）
-  overlay('じゅんびちゅう… 0%');
+  overlay('じゅんびちゅう… 0%', [], sessionLabel());
   const tasks = [];
   if (settings.voice) {
-    tasks.push(loadBuffer(phrases.start), loadBuffer(phrases.end));
+    for (const url of Object.values(phrases)) tasks.push(loadBuffer(url));
     for (const c of cards) if (c.audio) tasks.push(loadBuffer(c.audio));
-    if (run.quiz.length) {
-      for (const k of QUIZ_PHRASES) tasks.push(loadBuffer(phrases[k]));
-      for (const q of run.quiz) if (q.answer.qAudio) tasks.push(loadBuffer(q.answer.qAudio));
-    }
+    for (const q of run.quiz) if (q.answer.qAudio) tasks.push(loadBuffer(q.answer.qAudio));
   }
   for (const c of cards) {
     if (c.show.type === 'image') {
@@ -453,7 +511,7 @@ function updateProgress() {
   const n = run.cards.length;
   const i = Math.max(0, run.i + 1);
   $('#progressFill').style.width = `${(i / n) * 100}%`;
-  $('#counter').textContent = `${i} / ${n}`;
+  $('#counter').textContent = `${currentDeck()?.icon ?? ''} ${i} / ${n}`;
 }
 
 function showCard(i) {
@@ -509,12 +567,8 @@ async function finish() {
   const token = run.token;
   await sleep(300);
   if (run?.token !== token) return;
-  if (run.quiz.length) return runQuiz(cards);
-  overlay('おしまい！\nよくがんばったね', [
-    ['もういちど', () => startFlash(settings.shuffle ? shuffle([...cards]) : cards), 'primary'],
-    ['ほかのカード', exitFlash],
-  ]);
-  if (settings.voice) playUrl(phrases.end);
+  if (run.quiz.length) return runQuiz();
+  afterSession(false);
 }
 
 function stopRun() {
@@ -528,7 +582,9 @@ function exitFlash() {
   hideOverlay();
   $('#flash').classList.remove('quiz-mode');
   if (document.fullscreenElement) document.exitFullscreen?.();
-  showScreen('home');
+  plan = null;
+  renderReady();
+  showScreen('ready');
 }
 
 /* ---------------- クイズ（ぜったいに まちがえさせない 2たく） ---------------- */
@@ -536,7 +592,6 @@ function exitFlash() {
 const QUIZ_COUNT = 3;
 const HINT_DELAY_MS = 2000;      // 問題を読み終えてから、ヒントを出すまで
 const REPEAT_HINT_MS = 6000;     // それでも答えないときに、問題文とヒントを繰り返す間隔
-const QUIZ_PHRASES = ['quiz', 'hint', 'correct1', 'correct2', 'correct3', 'quizEnd'];
 // まちがいの選択肢は、子どもが一目で見分けられる絵のセットから選ぶ
 const DISTRACTOR_DECKS = ['animals', 'fruits', 'vehicles'];
 
@@ -644,7 +699,7 @@ function askQuestion(q, qi, total) {
   });
 }
 
-async function runQuiz(cards) {
+async function runQuiz() {
   const token = run.token;
   const alive = () => run?.token === token;
   const quiz = run.quiz;
@@ -661,13 +716,7 @@ async function runQuiz(cards) {
     if (!alive()) return;
   }
 
-  $('#progressFill').style.width = '100%';
-  confetti(40);
-  playPhrase('quizEnd');
-  overlay('ぜんぶ せいかい！\nてんさい！', [
-    ['もういちど', () => startFlash(settings.shuffle ? shuffle([...cards]) : cards), 'primary'],
-    ['ほかのカード', exitFlash],
-  ]);
+  afterSession(true);
 }
 
 /* ---------------- 自作カードのエディタ ---------------- */
@@ -827,9 +876,15 @@ async function importDeck(file) {
 /* ---------------- 起動 ---------------- */
 
 function bindFlash() {
+  $('#doneBtn').onclick = () => {
+    if (!settings.selected.length) return toast('セットをえらんでね');
+    renderReady();
+    showScreen('ready');
+  };
+  $('#configBtn').onclick = () => { renderHome(); showScreen('home'); };
   $('#startBtn').onclick = () => {
     document.documentElement.requestFullscreen?.().catch(() => {});
-    startFlash();
+    startPlan();
   };
   $('#exitBtn').onclick = exitFlash;
   $('#pauseBtn').onclick = togglePause;
@@ -863,4 +918,6 @@ function bindFlash() {
   settings.selected = [...new Set(settings.selected.map((id) => (ids.has(id) ? id : firstOf(id))).filter(Boolean))];
   saveSettings();
   renderHome();
+  // せっていずみなら スタート画面から
+  if (settings.selected.length) { renderReady(); showScreen('ready'); } else showScreen('home');
 })();

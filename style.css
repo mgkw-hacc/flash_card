@@ -36,7 +36,9 @@ button, input, select { font: inherit; color: inherit; }
 .deck:hover { transform: translateY(-2px); }
 .deck.selected { border-color: var(--zunda); background: #eaf7e4; }
 .deck.selected::after {
-  content: "✔"; position: absolute; top: 6px; left: 10px; color: var(--zunda-dark); font-weight: bold;
+  content: attr(data-order); position: absolute; top: 6px; left: 8px; width: 1.6em; height: 1.6em;
+  border-radius: 50%; background: var(--zunda); color: #fff; font-weight: bold; font-size: .85rem;
+  display: flex; align-items: center; justify-content: center;
 }
 .deck .icon { font-size: 2.6rem; line-height: 1.2; }
 .deck .name { font-weight: bold; margin-top: 4px; font-size: .92rem; white-space: nowrap; letter-spacing: -.02em; }
@@ -193,3 +195,40 @@ input.short { flex: 0 0 5em !important; text-align: center; }
   z-index: 20; max-width: 90vw;
 }
 .toast.show { transform: translateX(-50%) translateY(0); }
+
+/* ---- せってい画面の けってい ボタン ---- */
+.sticky-actions {
+  position: sticky; bottom: 0; z-index: 5; align-items: center; padding: 12px 0;
+  background: linear-gradient(transparent, var(--bg) 30%);
+}
+.sel-count { color: var(--muted); font-weight: bold; }
+
+/* ---- スタート画面 ---- */
+#ready.active { display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; }
+.ready-wrap { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 28px; padding: 24px 16px; }
+.ready-title { font-size: 1.4rem; font-weight: bold; color: var(--muted); margin: 0; }
+.ready-list { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; max-width: 760px; counter-reset: s; }
+.ready-list li {
+  background: #fff; border-radius: 999px; padding: 6px 16px 6px 8px; display: flex; align-items: center; gap: 8px;
+  font-weight: bold; box-shadow: 0 3px 0 rgba(0,0,0,.06);
+}
+.ready-list li::before {
+  counter-increment: s; content: counter(s); background: var(--zunda); color: #fff; border-radius: 50%;
+  width: 1.6em; height: 1.6em; display: inline-flex; align-items: center; justify-content: center; font-size: .85rem;
+}
+.ready-list .icon { font-size: 1.6rem; }
+.start-btn {
+  width: min(60vw, 260px); aspect-ratio: 1; border-radius: 50%; border: 0; cursor: pointer;
+  background: var(--zunda); color: #fff; font-size: clamp(1.8rem, 7vw, 2.8rem); font-weight: bold;
+  box-shadow: 0 10px 0 var(--zunda-dark), 0 16px 30px rgba(0,0,0,.15);
+  animation: startPulse 1.6s ease-in-out infinite; -webkit-tap-highlight-color: transparent;
+}
+.start-btn:active { animation: none; transform: translateY(6px); box-shadow: 0 4px 0 var(--zunda-dark); }
+.start-btn:disabled { background: #c9d3c5; box-shadow: none; animation: none; cursor: default; }
+@keyframes startPulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.06); } }
+
+/* ---- セットのあいだ ---- */
+.overlay-sub { font-size: 1.4rem; font-weight: bold; margin: -6px 0 22px; }
+.overlay-sub:empty { display: none; }
+.overlay-actions .btn { font-size: 1.15rem; padding: 12px 26px; }
+.overlay-actions .btn.big { font-size: 1.5rem; padding: 16px 40px; }

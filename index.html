@@ -8,11 +8,11 @@
 </head>
 <body>
 
-<!-- ホーム -->
-<section id="home" class="screen active">
+<!-- せってい（カードえらび） -->
+<section id="home" class="screen">
   <header class="top">
     <h1>⚡ フラッシュカード</h1>
-    <p class="sub">カードをえらんで「スタート」をおしてね</p>
+    <p class="sub">れんしゅうするセットをえらんでね。えらんだ じゅんばんに すすみます。</p>
   </header>
 
   <div id="deckGrid" class="deck-groups"></div>
@@ -25,16 +25,6 @@
       <output id="intervalOut"></output>
     </label>
     <label class="row">
-      <span>まいすう</span>
-      <select id="setCount">
-        <option value="0">ぜんぶ</option>
-        <option value="10">10まい</option>
-        <option value="20">20まい</option>
-        <option value="30">30まい</option>
-        <option value="50">50まい</option>
-      </select>
-    </label>
-    <label class="row">
       <span>おとのおおきさ</span>
       <input type="range" id="setVolume" min="0" max="1" step="0.05">
     </label>
@@ -43,12 +33,13 @@
       <label><input type="checkbox" id="setLabel"> なまえをひょうじ</label>
       <label><input type="checkbox" id="setVoice"> よみあげ</label>
       <label><input type="checkbox" id="setManual"> てめくり（タップでつぎへ）</label>
-      <label><input type="checkbox" id="setQuiz"> おわったらクイズ（3もん）</label>
+      <label><input type="checkbox" id="setQuiz"> セットごとにクイズ（3もん）</label>
     </div>
   </div>
 
-  <div class="actions">
-    <button id="startBtn" class="btn primary big">▶ スタート</button>
+  <div class="actions sticky-actions">
+    <span id="selCount" class="sel-count"></span>
+    <button id="doneBtn" class="btn primary big">けってい ▶</button>
   </div>
 
   <div class="panel tools">
@@ -57,6 +48,17 @@
     <input type="file" id="importFile" accept="application/json,.json" hidden>
   </div>
 
+  <footer class="credit">VOICEVOX:ずんだもん</footer>
+</section>
+
+<!-- スタート -->
+<section id="ready" class="screen">
+  <div class="ready-wrap">
+    <p class="ready-title">きょうの カード</p>
+    <ol id="readyList" class="ready-list"></ol>
+    <button id="startBtn" class="start-btn">スタート</button>
+    <button id="configBtn" class="btn ghost">⚙ せっていをかえる</button>
+  </div>
   <footer class="credit">VOICEVOX:ずんだもん</footer>
 </section>
 
@@ -79,6 +81,7 @@
   <div id="overlay" class="overlay">
     <div class="overlay-box">
       <p id="overlayMsg"></p>
+      <p id="overlaySub" class="overlay-sub"></p>
       <div id="overlayActions" class="overlay-actions"></div>
     </div>
   </div>
