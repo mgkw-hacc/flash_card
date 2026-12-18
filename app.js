@@ -1,0 +1,655 @@
+'use strict';
+
+/* =========================================================
+ * フラッシュカード
+ *  - 内蔵カード: data/cards.json + audio/<setId>/<cardId>.m4a（VOICEVOX:ずんだもん で事前生成）
+ *  - 自作カード: IndexedDB に保存、読み上げはブラウザの speechSynthesis
+ * ========================================================= */
+
+const $ = (s, el = document) => el.querySelector(s);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+const SETTINGS_KEY = 'flashcard.settings.v1';
+const DEFAULTS = {
+  interval: 0.8, count: 0, volume: 0.9,
+  shuffle: true, showLabel: true, voice: true, manual: false,
+  selected: ['animals'],
+};
+let settings = { ...DEFAULTS, ...JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}') };
+const saveSettings = () => localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+
+let builtinDecks = [];
+let customDecks = [];
+let phrases = {};
+const allDecks = () => [...builtinDecks, ...customDecks];
+
+/* ---------------- データ ---------------- */
+
+function normalizeShow(c) {
+  if (c.show) return c.show;
+  if (c.emoji) return { type: 'emoji', value: c.emoji };
+  if (c.shape) return { type: 'shape', value: c.shape, color: c.color };
+  if (c.color) return { type: 'color', value: c.color };
+  return { type: 'text', value: c.text ?? c.label };
+}
+
+function expandSet(set) {
+  const audio = (id) => `audio/${set.id}/${id}.m4a`;
+  if (set.generator === 'kana') {
+    return [...set.chars].map((ch) => {
+      const id = ch.codePointAt(0).toString(16);
+      return { id, label: ch, reading: ch, show: { type: 'text', value: ch }, audio: audio(id) };
+    });
+  }
+  if (set.generator === 'dots') {
+    const cards = [];
+    for (let n = set.min; n <= set.max; n++) {
+      cards.push({ id: String(n), label: String(n), reading: String(n), show: { type: 'dots', value: n }, audio: audio(n) });
+    }
+    return cards;
+  }
+  return set.cards.map((c) => ({
+    id: c.id, label: c.label, reading: c.reading ?? c.label, show: normalizeShow(c), audio: audio(c.id),
+  }));
+}
+
+async function loadBuiltin() {
+  const res = await fetch('data/cards.json');
+  const data = await res.json();
+  phrases = Object.fromEntries(Object.keys(data.phrases).map((k) => [k, `audio/phrases/${k}.m4a`]));
+  builtinDecks = data.sets.map((s) => ({ id: s.id, title: s.title, icon: s.icon, cards: expandSet(s) }));
+}
+
+/* ---------------- IndexedDB（自作カード） ---------------- */
+
+const db = {
+  _p: null,
+  open() {
+    this._p ??= new Promise((resolve, reject) => {
+      const req = indexedDB.open('flashcard', 1);
+      req.onupgradeneeded = () => req.result.createObjectStore('decks', { keyPath: 'id' });
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+    return this._p;
+  },
+  async tx(mode, fn) {
+    const d = await this.open();
+    return new Promise((resolve, reject) => {
+      const t = d.transaction('decks', mode);
+      const r = fn(t.objectStore('decks'));
+      t.oncomplete = () => resolve(r?.result);
+      t.onerror = () => reject(t.error);
+    });
+  },
+  all() { return this.tx('readonly', (s) => s.getAll()); },
+  put(deck) { return this.tx('readwrite', (s) => s.put(deck)); },
+  del(id) { return this.tx('readwrite', (s) => s.delete(id)); },
+};
+
+async function loadCustom() {
+  try {
+    customDecks = (await db.all()) || [];
+    customDecks.sort((a, b) => a.created - b.created);
+  } catch (e) {
+    console.warn('IndexedDB を使えません', e);
+    customDecks = [];
+  }
+}
+
+/* ---------------- 音声 ---------------- */
+
+let actx = null;
+let gainNode = null;
+let currentSource = null;
+const bufferCache = new Map();
+
+function ensureAudio() {
+  if (!actx) {
+    actx = new (window.AudioContext || window.webkitAudioContext)();
+    gainNode = actx.createGain();
+    gainNode.connect(actx.destination);
+  }
+  if (actx.state === 'suspended') actx.resume();
+  gainNode.gain.value = settings.volume;
+}
+
+async function loadBuffer(url) {
+  if (bufferCache.has(url)) return bufferCache.get(url);
+  const p = fetch(url)
+    .then((r) => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
+    .then((ab) => actx.decodeAudioData(ab))
+    .catch((e) => { console.warn('音声を読み込めません', url, e); bufferCache.delete(url); return null; });
+  bufferCache.set(url, p);
+  return p;
+}
+
+function stopSound() {
+  if (currentSource) { try { currentSource.stop(); } catch {} currentSource = null; }
+  if (window.speechSynthesis) speechSynthesis.cancel();
+}
+
+/** 再生して、その長さ（秒）を返す */
+async function playUrl(url) {
+  const buf = await loadBuffer(url);
+  if (!buf) return 0;
+  stopSound();
+  const src = actx.createBufferSource();
+  src.buffer = buf;
+  src.connect(gainNode);
+  src.start();
+  currentSource = src;
+  return buf.duration;
+}
+
+function speakSynth(text) {
+  if (!window.speechSynthesis || !text) return;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = 'ja-JP';
+  u.rate = Math.min(2, Math.max(1, 1.6 / settings.interval));
+  u.pitch = 1.3;
+  u.volume = settings.volume;
+  speechSynthesis.speak(u);
+}
+
+function speakCard(card) {
+  if (!settings.voice) return;
+  const cached = card.audio && bufferCache.get(card.audio);
+  if (cached) {
+    cached.then((buf) => (buf ? playUrl(card.audio) : speakSynth(card.reading)));
+  } else {
+    speakSynth(card.reading);
+  }
+}
+
+/* ---------------- カードの描画 ---------------- */
+
+function polygon(n, r, rot = -90, cx = 100, cy = 100) {
+  const pts = [];
+  for (let i = 0; i < n; i++) {
+    const a = ((rot + (360 / n) * i) * Math.PI) / 180;
+    pts.push(`${(cx + r * Math.cos(a)).toFixed(1)},${(cy + r * Math.sin(a)).toFixed(1)}`);
+  }
+  return pts.join(' ');
+}
+
+function starPoints(cx = 100, cy = 104, R = 88, r = 38) {
+  const pts = [];
+  for (let i = 0; i < 10; i++) {
+    const rad = i % 2 ? r : R;
+    const a = ((-90 + 36 * i) * Math.PI) / 180;
+    pts.push(`${(cx + rad * Math.cos(a)).toFixed(1)},${(cy + rad * Math.sin(a)).toFixed(1)}`);
+  }
+  return pts.join(' ');
+}
+
+const SHAPES = {
+  circle: (f) => `<circle cx="100" cy="100" r="82" fill="${f}"/>`,
+  triangle: (f) => `<polygon points="100,18 188,170 12,170" fill="${f}" stroke="${f}" stroke-width="8" stroke-linejoin="round"/>`,
+  square: (f) => `<rect x="28" y="28" width="144" height="144" rx="6" fill="${f}"/>`,
+  rectangle: (f) => `<rect x="10" y="55" width="180" height="90" rx="6" fill="${f}"/>`,
+  star: (f) => `<polygon points="${starPoints()}" fill="${f}" stroke="${f}" stroke-width="6" stroke-linejoin="round"/>`,
+  heart: (f) => `<path d="M100 178 C 30 128 8 88 22 56 C 36 24 80 18 100 54 C 120 18 164 24 178 56 C 192 88 170 128 100 178 Z" fill="${f}"/>`,
+  diamond: (f) => `<polygon points="100,10 172,100 100,190 28,100" fill="${f}"/>`,
+  ellipse: (f) => `<ellipse cx="100" cy="100" rx="90" ry="56" fill="${f}"/>`,
+  pentagon: (f) => `<polygon points="${polygon(5, 88, -90, 100, 106)}" fill="${f}"/>`,
+  hexagon: (f) => `<polygon points="${polygon(6, 86, 0)}" fill="${f}"/>`,
+  moon: (f) => `<path d="M128 22 A 82 82 0 1 0 128 178 A 66 66 0 1 1 128 22 Z" fill="${f}"/>`,
+  cross: (f) => `<path d="M72 18 h56 v54 h54 v56 h-54 v54 h-56 v-54 h-54 v-56 h54 z" fill="${f}"/>`,
+};
+
+function dotsSvg(n) {
+  const W = 400, H = 280;
+  const r = n <= 5 ? 26 : n <= 10 ? 20 : n <= 30 ? 13 : n <= 60 ? 10 : 8;
+  let gap = r * 2.5;
+  const pts = [];
+  let tries = 0;
+  while (pts.length < n) {
+    const x = r + Math.random() * (W - 2 * r);
+    const y = r + Math.random() * (H - 2 * r);
+    if (pts.every(([px, py]) => (px - x) ** 2 + (py - y) ** 2 >= gap * gap)) pts.push([x, y]);
+    if (++tries > 4000) { gap *= 0.9; tries = 0; }
+  }
+  const circles = pts.map(([x, y]) => `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${r}"/>`).join('');
+  return `<svg viewBox="0 0 ${W} ${H}" fill="#e53935">${circles}</svg>`;
+}
+
+function visualHtml(show) {
+  switch (show.type) {
+    case 'emoji': return `<div class="emoji">${esc(show.value)}</div>`;
+    case 'text': {
+      const long = [...show.value].length > 2 ? ' long' : '';
+      return `<div class="text${long}">${esc(show.value)}</div>`;
+    }
+    case 'color': {
+      const stroke = show.value.toLowerCase() === '#ffffff' ? ' stroke="#cfcfcf" stroke-width="3"' : '';
+      return `<svg viewBox="0 0 200 200"><circle cx="100" cy="100" r="84" fill="${esc(show.value)}"${stroke}/></svg>`;
+    }
+    case 'shape': return `<svg viewBox="0 0 200 200">${(SHAPES[show.value] || SHAPES.circle)(esc(show.color || '#888'))}</svg>`;
+    case 'dots': return dotsSvg(show.value);
+    case 'image': return `<img src="${show.src}" alt="">`;
+    default: return '';
+  }
+}
+
+function cardHtml(card) {
+  const label = settings.showLabel ? `<div class="label">${esc(card.label)}</div>` : '';
+  return `<div class="visual">${card.html ?? visualHtml(card.show)}</div>${label}`;
+}
+
+/* ---------------- ホーム ---------------- */
+
+function renderHome() {
+  const grid = $('#deckGrid');
+  const sel = new Set(settings.selected);
+  grid.innerHTML = '';
+  for (const d of allDecks()) {
+    const el = document.createElement('div');
+    el.className = 'deck' + (sel.has(d.id) ? ' selected' : '');
+    el.innerHTML = `<div class="icon">${esc(d.icon || '🃏')}</div><div class="name">${esc(d.title)}</div><div class="num">${d.cards.length}まい</div>`;
+    if (d.custom) {
+      const b = document.createElement('button');
+      b.className = 'edit'; b.textContent = '✏️'; b.title = 'へんしゅう';
+      b.onclick = (e) => { e.stopPropagation(); openEditor(d); };
+      el.appendChild(b);
+    }
+    el.onclick = () => {
+      sel.has(d.id) ? sel.delete(d.id) : sel.add(d.id);
+      settings.selected = [...sel];
+      saveSettings();
+      renderHome();
+    };
+    grid.appendChild(el);
+  }
+  const add = document.createElement('div');
+  add.className = 'deck add';
+  add.innerHTML = '<div class="icon">＋</div><div class="name">じぶんでつくる</div>';
+  add.onclick = () => openEditor(null);
+  grid.appendChild(add);
+  $('#startBtn').disabled = settings.selected.length === 0;
+}
+
+function bindSettings() {
+  const iv = $('#setInterval'), out = $('#intervalOut');
+  const showIv = () => (out.textContent = `${Number(settings.interval).toFixed(1)}びょう/まい`);
+  iv.value = settings.interval; showIv();
+  iv.oninput = () => { settings.interval = Number(iv.value); showIv(); saveSettings(); };
+
+  $('#setCount').value = String(settings.count);
+  $('#setCount').onchange = (e) => { settings.count = Number(e.target.value); saveSettings(); };
+  $('#setVolume').value = settings.volume;
+  $('#setVolume').oninput = (e) => { settings.volume = Number(e.target.value); if (gainNode) gainNode.gain.value = settings.volume; saveSettings(); };
+
+  const toggles = { setShuffle: 'shuffle', setLabel: 'showLabel', setVoice: 'voice', setManual: 'manual' };
+  for (const [id, key] of Object.entries(toggles)) {
+    const el = $('#' + id);
+    el.checked = settings[key];
+    el.onchange = () => { settings[key] = el.checked; saveSettings(); };
+  }
+}
+
+function showScreen(id) {
+  document.querySelectorAll('.screen').forEach((s) => s.classList.toggle('active', s.id === id));
+  window.scrollTo(0, 0);
+}
+
+function toast(msg) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => t.classList.remove('show'), 2200);
+}
+
+/* ---------------- フラッシュ再生 ---------------- */
+
+let run = null;
+
+function shuffle(a) {
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+function buildPlaylist() {
+  const sel = new Set(settings.selected);
+  let cards = allDecks().filter((d) => sel.has(d.id)).flatMap((d) => d.cards);
+  if (settings.shuffle) cards = shuffle([...cards]);
+  if (settings.count > 0) cards = cards.slice(0, settings.count);
+  // ドットの配置などは事前に作っておき、表示の瞬間に計算しない
+  return cards.map((c) => ({ ...c, html: visualHtml(c.show) }));
+}
+
+function overlay(msg, buttons = []) {
+  $('#overlayMsg').textContent = msg;
+  const box = $('#overlayActions');
+  box.innerHTML = '';
+  for (const [label, fn, cls] of buttons) {
+    const b = document.createElement('button');
+    b.className = 'btn ' + (cls || '');
+    b.textContent = label;
+    b.onclick = fn;
+    box.appendChild(b);
+  }
+  $('#overlay').classList.add('show');
+}
+const hideOverlay = () => $('#overlay').classList.remove('show');
+
+async function startFlash(cards = buildPlaylist()) {
+  if (!cards.length) return toast('カードをえらんでね');
+  ensureAudio();
+  stopRun();
+  const token = {};
+  run = { token, cards, i: -1, paused: false, timer: null, nextAt: 0 };
+  showScreen('flash');
+  $('#card').innerHTML = '';
+  updateProgress();
+  $('#pauseBtn').textContent = '⏸';
+
+  // 音声と画像をまとめて先読み（高速めくりでも遅れないように）
+  overlay('じゅんびちゅう… 0%');
+  const tasks = [];
+  if (settings.voice) {
+    tasks.push(loadBuffer(phrases.start), loadBuffer(phrases.end));
+    for (const c of cards) if (c.audio) tasks.push(loadBuffer(c.audio));
+  }
+  for (const c of cards) {
+    if (c.show.type === 'image') {
+      const img = new Image();
+      img.src = c.show.src;
+      tasks.push(img.decode().catch(() => {}));
+    }
+  }
+  let done = 0;
+  await Promise.all(tasks.map((p) => p.then(() => {
+    done++;
+    if (run?.token === token) $('#overlayMsg').textContent = `じゅんびちゅう… ${Math.round((done / tasks.length) * 100)}%`;
+  })));
+  if (run?.token !== token) return;
+
+  $('#overlayMsg').textContent = 'はじめるよ！';
+  const dur = settings.voice ? await playUrl(phrases.start) : 0;
+  await sleep(Math.max(900, dur * 1000 + 250));
+  if (run?.token !== token) return;
+  hideOverlay();
+  run.nextAt = performance.now();
+  tick();
+}
+
+function updateProgress() {
+  if (!run) return;
+  const n = run.cards.length;
+  const i = Math.max(0, run.i + 1);
+  $('#progressFill').style.width = `${(i / n) * 100}%`;
+  $('#counter').textContent = `${i} / ${n}`;
+}
+
+function showCard(i) {
+  const card = run.cards[i];
+  $('#card').innerHTML = cardHtml(card);
+  speakCard(card);
+  updateProgress();
+}
+
+function tick() {
+  if (!run || run.paused) return;
+  run.i++;
+  if (run.i >= run.cards.length) return finish();
+  showCard(run.i);
+  if (settings.manual) return;
+  // 遅れが積み重ならないよう、予定時刻を基準に次を予約する
+  run.nextAt += settings.interval * 1000;
+  run.timer = setTimeout(tick, Math.max(0, run.nextAt - performance.now()));
+}
+
+function step(delta) {
+  if (!run) return;
+  clearTimeout(run.timer);
+  const next = run.i + delta;
+  if (next >= run.cards.length) return finish();
+  run.i = Math.max(0, next);
+  showCard(run.i);
+  if (!settings.manual && !run.paused) {
+    run.nextAt = performance.now() + settings.interval * 1000;
+    run.timer = setTimeout(tick, settings.interval * 1000);
+  }
+}
+
+function togglePause() {
+  if (!run || run.i < 0 || run.i >= run.cards.length) return;
+  if (settings.manual) return step(1);
+  run.paused = !run.paused;
+  $('#pauseBtn').textContent = run.paused ? '▶' : '⏸';
+  if (run.paused) {
+    clearTimeout(run.timer);
+    stopSound();
+  } else {
+    run.nextAt = performance.now();
+    tick();
+  }
+}
+
+async function finish() {
+  const cards = run.cards;
+  clearTimeout(run.timer);
+  run.i = cards.length;
+  updateProgress();
+  const token = run.token;
+  await sleep(300);
+  if (run?.token !== token) return;
+  overlay('おしまい！\nよくがんばったね', [
+    ['もういちど', () => startFlash(settings.shuffle ? shuffle([...cards]) : cards), 'primary'],
+    ['ほかのカード', exitFlash],
+  ]);
+  if (settings.voice) playUrl(phrases.end);
+}
+
+function stopRun() {
+  if (run) clearTimeout(run.timer);
+  run = null;
+  stopSound();
+}
+
+function exitFlash() {
+  stopRun();
+  hideOverlay();
+  if (document.fullscreenElement) document.exitFullscreen?.();
+  showScreen('home');
+}
+
+/* ---------------- 自作カードのエディタ ---------------- */
+
+let editing = null;
+
+function openEditor(deck) {
+  editing = deck
+    ? structuredClone(deck)
+    : { id: 'c_' + Date.now().toString(36), title: '', icon: '🃏', custom: true, created: Date.now(), cards: [] };
+  $('#editorTitle').textContent = deck ? 'カードをなおす' : 'カードをつくる';
+  $('#edName').value = editing.title;
+  $('#edIcon').value = editing.icon;
+  $('#edDelete').style.display = deck ? '' : 'none';
+  $('#edExport').style.display = deck ? '' : 'none';
+  renderEdList();
+  showScreen('editor');
+}
+
+function renderEdList() {
+  const ul = $('#edList');
+  ul.innerHTML = '';
+  editing.cards.forEach((c, i) => {
+    const li = document.createElement('li');
+    const thumb = c.show.type === 'image' ? `<img src="${c.show.src}" alt="">` : esc(c.show.value);
+    li.innerHTML = `
+      <div class="thumb">${thumb}</div>
+      <input type="text" class="lbl" value="${esc(c.label)}" placeholder="なまえ">
+      <input type="text" class="rd" value="${esc(c.reading)}" placeholder="よみかた">
+      <button class="move" title="うえへ">▲</button>
+      <button class="del" title="けす">🗑</button>`;
+    $('.lbl', li).oninput = (e) => {
+      const old = c.label;
+      c.label = e.target.value;
+      if (!c.reading || c.reading === old) { c.reading = c.label; $('.rd', li).value = c.label; }
+    };
+    $('.rd', li).oninput = (e) => (c.reading = e.target.value);
+    $('.move', li).onclick = () => {
+      if (i === 0) return;
+      [editing.cards[i - 1], editing.cards[i]] = [editing.cards[i], editing.cards[i - 1]];
+      renderEdList();
+    };
+    $('.del', li).onclick = () => { editing.cards.splice(i, 1); renderEdList(); };
+    ul.appendChild(li);
+  });
+  $('#edCount').textContent = editing.cards.length;
+}
+
+/** 画像を縮小して dataURL に（保存容量を抑える） */
+function resizeImage(file, max = 800) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const scale = Math.min(1, max / Math.max(img.width, img.height));
+      const cv = document.createElement('canvas');
+      cv.width = Math.round(img.width * scale);
+      cv.height = Math.round(img.height * scale);
+      const ctx = cv.getContext('2d');
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0, 0, cv.width, cv.height);
+      ctx.drawImage(img, 0, 0, cv.width, cv.height);
+      URL.revokeObjectURL(url);
+      resolve(cv.toDataURL('image/jpeg', 0.85));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('画像を読めません')); };
+    img.src = url;
+  });
+}
+
+const newCardId = () => Math.random().toString(36).slice(2, 10);
+
+function bindEditor() {
+  $('#edAddImage').onclick = () => $('#edImageFile').click();
+  $('#edImageFile').onchange = async (e) => {
+    for (const f of e.target.files) {
+      try {
+        const src = await resizeImage(f);
+        const name = f.name.replace(/\.[^.]+$/, '');
+        editing.cards.push({ id: newCardId(), label: name, reading: name, show: { type: 'image', src } });
+      } catch (err) { toast(`${f.name} をよみこめませんでした`); }
+    }
+    e.target.value = '';
+    renderEdList();
+  };
+  $('#edAddText').onclick = () => {
+    const v = $('#edText').value.trim();
+    if (!v) return toast('もじ か えもじ をいれてね');
+    const label = $('#edTextLabel').value.trim() || v;
+    const isEmoji = /\p{Extended_Pictographic}/u.test(v);
+    editing.cards.push({ id: newCardId(), label, reading: label, show: { type: isEmoji ? 'emoji' : 'text', value: v } });
+    $('#edText').value = ''; $('#edTextLabel').value = '';
+    $('#edText').focus();
+    renderEdList();
+  };
+  $('#edText').onkeydown = $('#edTextLabel').onkeydown = (e) => { if (e.key === 'Enter' && !e.isComposing) $('#edAddText').click(); };
+
+  $('#edSave').onclick = async () => {
+    editing.title = $('#edName').value.trim() || 'じぶんのカード';
+    editing.icon = $('#edIcon').value.trim() || '🃏';
+    if (!editing.cards.length) return toast('カードを1まいいじょう いれてね');
+    try {
+      await db.put(editing);
+    } catch (e) {
+      return toast('ほぞんできませんでした（ようりょうがいっぱいかも）');
+    }
+    await loadCustom();
+    if (!settings.selected.includes(editing.id)) settings.selected.push(editing.id);
+    saveSettings();
+    renderHome();
+    showScreen('home');
+    toast('ほぞんしました');
+  };
+  $('#edCancel').onclick = () => showScreen('home');
+  $('#edDelete').onclick = async () => {
+    if (!confirm(`「${editing.title}」をけしますか？（もとにもどせません）`)) return;
+    await db.del(editing.id);
+    settings.selected = settings.selected.filter((id) => id !== editing.id);
+    saveSettings();
+    await loadCustom();
+    renderHome();
+    showScreen('home');
+  };
+  $('#edExport').onclick = () => {
+    const blob = new Blob([JSON.stringify(editing)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `${editing.title || 'cards'}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
+}
+
+async function importDeck(file) {
+  try {
+    const d = JSON.parse(await file.text());
+    if (!Array.isArray(d.cards)) throw new Error('形式が違います');
+    const deck = {
+      id: 'c_' + Date.now().toString(36), title: String(d.title || 'よみこんだカード'), icon: String(d.icon || '🃏'),
+      custom: true, created: Date.now(),
+      cards: d.cards.filter((c) => c && c.show && ['image', 'emoji', 'text'].includes(c.show.type)).map((c) => ({
+        id: newCardId(), label: String(c.label ?? ''), reading: String(c.reading ?? c.label ?? ''),
+        show: c.show.type === 'image'
+          ? { type: 'image', src: String(c.show.src).startsWith('data:image/') ? c.show.src : '' }
+          : { type: c.show.type, value: String(c.show.value ?? '') },
+      })),
+    };
+    await db.put(deck);
+    await loadCustom();
+    renderHome();
+    toast(`「${deck.title}」をよみこみました`);
+  } catch (e) {
+    toast('よみこめませんでした');
+  }
+}
+
+/* ---------------- 起動 ---------------- */
+
+function bindFlash() {
+  $('#startBtn').onclick = () => {
+    document.documentElement.requestFullscreen?.().catch(() => {});
+    startFlash();
+  };
+  $('#exitBtn').onclick = exitFlash;
+  $('#pauseBtn').onclick = togglePause;
+  $('#card').onclick = togglePause;
+  $('#newDeckBtn').onclick = () => openEditor(null);
+  $('#importBtn').onclick = () => $('#importFile').click();
+  $('#importFile').onchange = (e) => { if (e.target.files[0]) importDeck(e.target.files[0]); e.target.value = ''; };
+
+  document.addEventListener('keydown', (e) => {
+    if (!$('#flash').classList.contains('active') || $('#overlay').classList.contains('show')) return;
+    if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); togglePause(); }
+    else if (e.key === 'ArrowRight') step(1);
+    else if (e.key === 'ArrowLeft') step(-1);
+    else if (e.key === 'Escape') exitFlash();
+  });
+}
+
+(async function init() {
+  bindSettings();
+  bindFlash();
+  bindEditor();
+  try {
+    await loadBuiltin();
+  } catch (e) {
+    toast('カードデータをよみこめませんでした。サーバーからひらいてね');
+    console.error(e);
+  }
+  await loadCustom();
+  const ids = new Set(allDecks().map((d) => d.id));
+  settings.selected = settings.selected.filter((id) => ids.has(id));
+  renderHome();
+})();

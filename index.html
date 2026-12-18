@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>フラッシュカード</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- ホーム -->
+<section id="home" class="screen active">
+  <header class="top">
+    <h1>⚡ フラッシュカード</h1>
+    <p class="sub">カードをえらんで「スタート」をおしてね</p>
+  </header>
+
+  <div id="deckGrid" class="deck-grid"></div>
+
+  <div class="panel settings">
+    <h2>せってい</h2>
+    <label class="row">
+      <span>はやさ</span>
+      <input type="range" id="setInterval" min="0.3" max="3" step="0.1">
+      <output id="intervalOut"></output>
+    </label>
+    <label class="row">
+      <span>まいすう</span>
+      <select id="setCount">
+        <option value="0">ぜんぶ</option>
+        <option value="10">10まい</option>
+        <option value="20">20まい</option>
+        <option value="30">30まい</option>
+        <option value="50">50まい</option>
+      </select>
+    </label>
+    <label class="row">
+      <span>おとのおおきさ</span>
+      <input type="range" id="setVolume" min="0" max="1" step="0.05">
+    </label>
+    <div class="toggles">
+      <label><input type="checkbox" id="setShuffle"> シャッフル</label>
+      <label><input type="checkbox" id="setLabel"> なまえをひょうじ</label>
+      <label><input type="checkbox" id="setVoice"> よみあげ</label>
+      <label><input type="checkbox" id="setManual"> てめくり（タップでつぎへ）</label>
+    </div>
+  </div>
+
+  <div class="actions">
+    <button id="startBtn" class="btn primary big">▶ スタート</button>
+  </div>
+
+  <div class="panel tools">
+    <button id="newDeckBtn" class="btn">＋ じぶんのカードをつくる</button>
+    <button id="importBtn" class="btn ghost">よみこみ（JSON）</button>
+    <input type="file" id="importFile" accept="application/json,.json" hidden>
+  </div>
+
+  <footer class="credit">VOICEVOX:ずんだもん</footer>
+</section>
+
+<!-- フラッシュ -->
+<section id="flash" class="screen">
+  <div class="flash-bar">
+    <button id="exitBtn" class="icon-btn" aria-label="おわる">✕</button>
+    <div class="progress"><div id="progressFill"></div></div>
+    <span id="counter"></span>
+    <button id="pauseBtn" class="icon-btn" aria-label="いちじていし">⏸</button>
+  </div>
+  <div id="stage" class="stage">
+    <div id="card" class="card"></div>
+  </div>
+  <div id="overlay" class="overlay">
+    <div class="overlay-box">
+      <p id="overlayMsg"></p>
+      <div id="overlayActions" class="overlay-actions"></div>
+    </div>
+  </div>
+</section>
+
+<!-- カードをつくる -->
+<section id="editor" class="screen">
+  <header class="top">
+    <h1 id="editorTitle">カードをつくる</h1>
+  </header>
+  <div class="panel">
+    <label class="row"><span>なまえ</span><input type="text" id="edName" placeholder="れい：かぞく"></label>
+    <label class="row"><span>アイコン</span><input type="text" id="edIcon" placeholder="🏠" maxlength="4" class="short"></label>
+  </div>
+  <div class="panel">
+    <h2>カードをふやす</h2>
+    <p class="hint">がぞうをえらぶと、ファイルめいがなまえになります（あとでなおせます）。</p>
+    <div class="add-row">
+      <button id="edAddImage" class="btn">🖼 がぞうをえらぶ</button>
+      <input type="file" id="edImageFile" accept="image/*" multiple hidden>
+    </div>
+    <div class="add-row">
+      <input type="text" id="edText" placeholder="もじ か えもじ（れい：🍙 / 犬）" class="short-wide">
+      <input type="text" id="edTextLabel" placeholder="なまえ（れい：おにぎり）">
+      <button id="edAddText" class="btn">ついか</button>
+    </div>
+    <p class="hint">※ じぶんでつくったカードは、ブラウザのよみあげ（ずんだもんではない声）でよみます。</p>
+  </div>
+  <div class="panel">
+    <h2>カード（<span id="edCount">0</span>まい）</h2>
+    <ul id="edList" class="ed-list"></ul>
+  </div>
+  <div class="actions">
+    <button id="edSave" class="btn primary">ほぞん</button>
+    <button id="edCancel" class="btn">もどる</button>
+    <button id="edExport" class="btn ghost">かきだし（JSON）</button>
+    <button id="edDelete" class="btn danger">このセットをけす</button>
+  </div>
+</section>
+
+<div id="toast" class="toast"></div>
+<script src="app.js"></script>
+</body>
+</html>
