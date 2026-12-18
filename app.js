@@ -14,7 +14,7 @@ const SETTINGS_KEY = 'flashcard.settings.v1';
 const DEFAULTS = {
   interval: 0.8, count: 0, volume: 0.9,
   shuffle: true, showLabel: true, voice: true, manual: false, quiz: true,
-  selected: ['animals'],
+  selected: ['animals-1'],
 };
 let settings = { ...DEFAULTS, ...JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}') };
 const saveSettings = () => localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
@@ -30,7 +30,7 @@ function normalizeShow(c) {
   if (c.show) return c.show;
   if (c.emoji) return { type: 'emoji', value: c.emoji };
   if (c.shape) return { type: 'shape', value: c.shape, color: c.color };
-  if (c.color) return { type: 'color', value: c.color };
+  if (c.color) return { type: 'color', value: c.color, gradient: c.gradient };
   return { type: 'text', value: c.text ?? c.label };
 }
 
@@ -58,7 +58,29 @@ async function loadBuiltin() {
   const res = await fetch('data/cards.json');
   const data = await res.json();
   phrases = Object.fromEntries(Object.keys(data.phrases).map((k) => [k, `audio/phrases/${k}.m4a`]));
-  builtinDecks = data.sets.map((s) => ({ id: s.id, title: s.title, icon: s.icon, cards: expandSet(s) }));
+  builtinDecks = data.sets.flatMap((s) => splitSet(s, expandSet(s)));
+}
+
+/** カテゴリを 10まい ずつ（ひらがなは 行ごと）のセットに分ける */
+function splitSet(set, cards) {
+  let chunks;
+  if (set.groups) {
+    chunks = set.groups.map((g) => cards.filter((c) => g.includes(c.label)));
+  } else {
+    const n = set.split || cards.length;
+    chunks = [];
+    for (let i = 0; i < cards.length; i += n) chunks.push(cards.slice(i, i + n));
+  }
+  const ranged = set.generator === 'kana' || set.generator === 'dots';
+  return chunks.map((cs, k) => ({
+    id: chunks.length > 1 ? `${set.id}-${k + 1}` : set.id,
+    category: set.id,
+    categoryTitle: set.title,
+    title: chunks.length === 1 ? set.title
+      : ranged ? `${set.title} ${cs[0].label}〜${cs[cs.length - 1].label}` : `${set.title}${k + 1}`,
+    icon: ['emoji', 'text'].includes(cs[0].show.type) ? cs[0].show.value : set.icon,
+    cards: cs,
+  }));
 }
 
 /* ---------------- IndexedDB（自作カード） ---------------- */
@@ -198,6 +220,14 @@ const SHAPES = {
   hexagon: (f) => `<polygon points="${polygon(6, 86, 0)}" fill="${f}"/>`,
   moon: (f) => `<path d="M128 22 A 82 82 0 1 0 128 178 A 66 66 0 1 1 128 22 Z" fill="${f}"/>`,
   cross: (f) => `<path d="M72 18 h56 v54 h54 v56 h-54 v54 h-56 v-54 h-54 v-56 h54 z" fill="${f}"/>`,
+  semicircle: (f) => `<path d="M12 140 A88 88 0 0 1 188 140 Z" fill="${f}"/>`,
+  trapezoid: (f) => `<polygon points="58,48 142,48 190,158 10,158" fill="${f}"/>`,
+  parallelogram: (f) => `<polygon points="60,52 192,52 140,148 8,148" fill="${f}"/>`,
+  octagon: (f) => `<polygon points="${polygon(8, 88, -67.5)}" fill="${f}"/>`,
+  sector: (f) => `<path d="M100 182 L32 64 A136 136 0 0 1 168 64 Z" fill="${f}"/>`,
+  drop: (f) => `<path d="M100 12 C 100 12 38 92 38 128 A 62 62 0 0 0 162 128 C 162 92 100 12 100 12 Z" fill="${f}"/>`,
+  cloud: (f) => `<g fill="${f}"><circle cx="66" cy="112" r="38"/><circle cx="108" cy="88" r="50"/><circle cx="148" cy="116" r="36"/><rect x="40" y="112" width="134" height="40" rx="20"/></g>`,
+  arrow: (f) => `<path d="M12 78 h104 v-42 l74 64 l-74 64 v-42 h-104 z" fill="${f}"/>`,
 };
 
 function dotsSvg(n) {
@@ -216,6 +246,13 @@ function dotsSvg(n) {
   return `<svg viewBox="0 0 ${W} ${H}" fill="#e53935">${circles}</svg>`;
 }
 
+function isLight(hex) {
+  const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex);
+  if (!m) return false;
+  const [r, g, b] = m.slice(1).map((x) => parseInt(x, 16));
+  return 0.299 * r + 0.587 * g + 0.114 * b > 225;
+}
+
 function visualHtml(show) {
   switch (show.type) {
     case 'emoji': return `<div class="emoji">${esc(show.value)}</div>`;
@@ -224,8 +261,16 @@ function visualHtml(show) {
       return `<div class="text${long}">${esc(show.value)}</div>`;
     }
     case 'color': {
-      const stroke = show.value.toLowerCase() === '#ffffff' ? ' stroke="#cfcfcf" stroke-width="3"' : '';
-      return `<svg viewBox="0 0 200 200"><circle cx="100" cy="100" r="84" fill="${esc(show.value)}"${stroke}/></svg>`;
+      const stroke = isLight(show.value) ? ' stroke="#cfcfcf" stroke-width="3"' : '';
+      let defs = '', fill = esc(show.value);
+      if (show.gradient) {
+        // きんいろ・ぎんいろ は光ってみえるように
+        const gid = 'g' + Math.random().toString(36).slice(2, 8);
+        const stops = show.gradient.map((c, i, a) => `<stop offset="${i / (a.length - 1)}" stop-color="${esc(c)}"/>`).join('');
+        defs = `<defs><radialGradient id="${gid}" cx="35%" cy="30%" r="80%">${stops}</radialGradient></defs>`;
+        fill = `url(#${gid})`;
+      }
+      return `<svg viewBox="0 0 200 200">${defs}<circle cx="100" cy="100" r="84" fill="${fill}"${stroke}/></svg>`;
     }
     case 'shape': return `<svg viewBox="0 0 200 200">${(SHAPES[show.value] || SHAPES.circle)(esc(show.color || '#888'))}</svg>`;
     case 'dots': return dotsSvg(show.value);
@@ -245,30 +290,48 @@ function renderHome() {
   const grid = $('#deckGrid');
   const sel = new Set(settings.selected);
   grid.innerHTML = '';
-  for (const d of allDecks()) {
-    const el = document.createElement('div');
-    el.className = 'deck' + (sel.has(d.id) ? ' selected' : '');
-    el.innerHTML = `<div class="icon">${esc(d.icon || '🃏')}</div><div class="name">${esc(d.title)}</div><div class="num">${d.cards.length}まい</div>`;
-    if (d.custom) {
-      const b = document.createElement('button');
-      b.className = 'edit'; b.textContent = '✏️'; b.title = 'へんしゅう';
-      b.onclick = (e) => { e.stopPropagation(); openEditor(d); };
-      el.appendChild(b);
-    }
-    el.onclick = () => {
-      sel.has(d.id) ? sel.delete(d.id) : sel.add(d.id);
-      settings.selected = [...sel];
-      saveSettings();
-      renderHome();
-    };
-    grid.appendChild(el);
+  const groups = new Map();
+  for (const d of builtinDecks) {
+    if (!groups.has(d.category)) groups.set(d.category, { title: d.categoryTitle, decks: [] });
+    groups.get(d.category).decks.push(d);
   }
-  const add = document.createElement('div');
-  add.className = 'deck add';
-  add.innerHTML = '<div class="icon">＋</div><div class="name">じぶんでつくる</div>';
-  add.onclick = () => openEditor(null);
-  grid.appendChild(add);
+  groups.set('_custom', { title: 'じぶんのカード', decks: customDecks, custom: true });
+
+  for (const g of groups.values()) {
+    const section = document.createElement('section');
+    section.className = 'deck-group';
+    section.innerHTML = `<h3>${esc(g.title)}</h3><div class="deck-grid"></div>`;
+    const row = $('.deck-grid', section);
+    for (const d of g.decks) row.appendChild(deckTile(d, sel));
+    if (g.custom) {
+      const add = document.createElement('div');
+      add.className = 'deck add';
+      add.innerHTML = '<div class="icon">＋</div><div class="name">じぶんでつくる</div>';
+      add.onclick = () => openEditor(null);
+      row.appendChild(add);
+    }
+    grid.appendChild(section);
+  }
   $('#startBtn').disabled = settings.selected.length === 0;
+}
+
+function deckTile(d, sel) {
+  const el = document.createElement('div');
+  el.className = 'deck' + (sel.has(d.id) ? ' selected' : '');
+  el.innerHTML = `<div class="icon">${esc(d.icon || '🃏')}</div><div class="name">${esc(d.title)}</div><div class="num">${d.cards.length}まい</div>`;
+  if (d.custom) {
+    const b = document.createElement('button');
+    b.className = 'edit'; b.textContent = '✏️'; b.title = 'へんしゅう';
+    b.onclick = (e) => { e.stopPropagation(); openEditor(d); };
+    el.appendChild(b);
+  }
+  el.onclick = () => {
+    sel.has(d.id) ? sel.delete(d.id) : sel.add(d.id);
+    settings.selected = [...sel];
+    saveSettings();
+    renderHome();
+  };
+  return el;
 }
 
 function bindSettings() {
@@ -317,7 +380,7 @@ function shuffle(a) {
 
 function buildPlaylist() {
   const sel = new Set(settings.selected);
-  let cards = allDecks().filter((d) => sel.has(d.id)).flatMap((d) => d.cards.map((c) => ({ ...c, deckId: d.id })));
+  let cards = allDecks().filter((d) => sel.has(d.id)).flatMap((d) => d.cards.map((c) => ({ ...c, deckId: d.id, category: d.category ?? d.id })));
   if (settings.shuffle) cards = shuffle([...cards]);
   if (settings.count > 0) cards = cards.slice(0, settings.count);
   // ドットの配置などは事前に作っておき、表示の瞬間に計算しない
@@ -482,7 +545,7 @@ function buildQuiz(cards) {
   for (const c of shuffle([...cards])) if (!byLabel.has(c.label)) byLabel.set(c.label, c);
   return [...byLabel.values()].slice(0, QUIZ_COUNT).map((answer) => {
     let pool = builtinDecks
-      .filter((d) => DISTRACTOR_DECKS.includes(d.id) && d.id !== answer.deckId)
+      .filter((d) => DISTRACTOR_DECKS.includes(d.category) && d.category !== answer.category)
       .flatMap((d) => d.cards)
       .filter((c) => c.label !== answer.label);
     const wrong = pool[Math.floor(Math.random() * pool.length)];
@@ -796,6 +859,8 @@ function bindFlash() {
   }
   await loadCustom();
   const ids = new Set(allDecks().map((d) => d.id));
-  settings.selected = settings.selected.filter((id) => ids.has(id));
+  const firstOf = (cat) => builtinDecks.find((d) => d.category === cat)?.id;
+  settings.selected = [...new Set(settings.selected.map((id) => (ids.has(id) ? id : firstOf(id))).filter(Boolean))];
+  saveSettings();
   renderHome();
 })();

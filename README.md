@@ -24,6 +24,7 @@ python3 -m http.server 8765
    - `color`: 色のカード
    - `shape` + `color`: 図形のカード
    - `reading` を書くと、表示名（`label`）とは別の読み方になります
+   - `split: 10` で 10まい ずつのセット（どうぶつ1、どうぶつ2…）に分かれます。ひらがなは `groups` で行ごとに分けています
 2. VOICEVOX を起動した状態で、次を実行します。
 
 ```bash

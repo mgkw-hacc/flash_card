@@ -50,8 +50,13 @@
         { "id": "squirrel", "label": "リス", "emoji": "🐿️" },
         { "id": "hedgehog", "label": "ハリネズミ", "emoji": "🦔" },
         { "id": "snake", "label": "ヘビ", "emoji": "🐍" },
-        { "id": "crocodile", "label": "ワニ", "emoji": "🐊" }
-      ]
+        { "id": "crocodile", "label": "ワニ", "emoji": "🐊" },
+        { "id": "hamster", "label": "ハムスター", "emoji": "🐹" },
+        { "id": "wolf", "label": "オオカミ", "emoji": "🐺" },
+        { "id": "goat", "label": "ヤギ", "emoji": "🐐" },
+        { "id": "chick", "label": "ひよこ", "emoji": "🐤" }
+      ],
+      "split": 10
     },
     {
       "id": "fruits",
@@ -73,6 +78,8 @@
         { "id": "pear", "label": "ようなし", "emoji": "🍐" },
         { "id": "mango", "label": "マンゴー", "emoji": "🥭" },
         { "id": "chestnut", "label": "くり", "emoji": "🌰" },
+        { "id": "blueberry", "label": "ブルーベリー", "emoji": "🫐" },
+        { "id": "coconut", "label": "ココナッツ", "emoji": "🥥" },
         { "id": "carrot", "label": "にんじん", "emoji": "🥕" },
         { "id": "tomato", "label": "トマト", "emoji": "🍅" },
         { "id": "corn", "label": "とうもろこし", "emoji": "🌽" },
@@ -86,7 +93,8 @@
         { "id": "garlic", "label": "にんにく", "emoji": "🧄" },
         { "id": "avocado", "label": "アボカド", "emoji": "🥑" },
         { "id": "sweetpotato", "label": "さつまいも", "emoji": "🍠" }
-      ]
+      ],
+      "split": 10
     },
     {
       "id": "vehicles",
@@ -113,7 +121,8 @@
         { "id": "ropeway", "label": "ロープウェイ", "emoji": "🚡" },
         { "id": "rocket", "label": "ロケット", "emoji": "🚀" },
         { "id": "ufo", "label": "ユーフォー", "emoji": "🛸" }
-      ]
+      ],
+      "split": 10
     },
     {
       "id": "flags",
@@ -150,7 +159,8 @@
         { "id": "nz", "label": "ニュージーランド", "emoji": "🇳🇿" },
         { "id": "ke", "label": "ケニア", "emoji": "🇰🇪" },
         { "id": "sa", "label": "サウジアラビア", "emoji": "🇸🇦" }
-      ]
+      ],
+      "split": 10
     },
     {
       "id": "colors",
@@ -169,8 +179,16 @@
         { "id": "white", "label": "しろ", "color": "#ffffff" },
         { "id": "gray", "label": "はいいろ", "color": "#9e9e9e" },
         { "id": "skyblue", "label": "みずいろ", "color": "#4fc3f7" },
-        { "id": "yellowgreen", "label": "きみどり", "color": "#9ccc65" }
-      ]
+        { "id": "yellowgreen", "label": "きみどり", "color": "#9ccc65" },
+        { "id": "gold", "label": "きんいろ", "color": "#d4a017", "gradient": ["#fff3b0", "#d4a017", "#8a6400"] },
+        { "id": "silver", "label": "ぎんいろ", "color": "#b8bcc4", "gradient": ["#ffffff", "#b8bcc4", "#6d727c"] },
+        { "id": "navy", "label": "こんいろ", "color": "#1a2a6c" },
+        { "id": "beige", "label": "ベージュ", "color": "#e3c9a0" },
+        { "id": "cream", "label": "クリームいろ", "color": "#fff1b8" },
+        { "id": "darkgreen", "label": "ふかみどり", "color": "#1b5e20" },
+        { "id": "peachpink", "label": "ももいろ", "color": "#f9b3c8" }
+      ],
+      "split": 10
     },
     {
       "id": "shapes",
@@ -188,23 +206,19 @@
         { "id": "pentagon", "label": "ごかっけい", "shape": "pentagon", "color": "#8d6e63" },
         { "id": "hexagon", "label": "ろっかっけい", "shape": "hexagon", "color": "#5c6bc0" },
         { "id": "moon", "label": "みかづき", "shape": "moon", "color": "#ffca28" },
-        { "id": "cross", "label": "じゅうじ", "shape": "cross", "color": "#26a69a" }
-      ]
+        { "id": "cross", "label": "じゅうじ", "shape": "cross", "color": "#26a69a" },
+        { "id": "semicircle", "label": "はんえん", "shape": "semicircle", "color": "#ff7043" },
+        { "id": "trapezoid", "label": "だいけい", "shape": "trapezoid", "color": "#29b6f6" },
+        { "id": "parallelogram", "label": "へいこうしへんけい", "shape": "parallelogram", "color": "#9ccc65" },
+        { "id": "octagon", "label": "はっかっけい", "shape": "octagon", "color": "#ef5350" },
+        { "id": "sector", "label": "おうぎがた", "shape": "sector", "color": "#ffb300" },
+        { "id": "drop", "label": "しずく", "shape": "drop", "color": "#4fc3f7" },
+        { "id": "cloud", "label": "くも", "shape": "cloud", "color": "#90a4ae" },
+        { "id": "arrow", "label": "やじるし", "shape": "arrow", "color": "#7e57c2" }
+      ],
+      "split": 10
     },
-    {
-      "id": "hiragana",
-      "title": "ひらがな",
-      "icon": "あ",
-      "generator": "kana",
-      "chars": "あいうえおかきくけこさしすせそたちつてとなにぬねのはひふへほまみむめもやゆよらりるれろわをん"
-    },
-    {
-      "id": "dots",
-      "title": "ドット",
-      "icon": "🔴",
-      "generator": "dots",
-      "min": 1,
-      "max": 100
-    }
+    { "id": "hiragana", "title": "ひらがな", "icon": "あ", "generator": "kana", "chars": "あいうえおかきくけこさしすせそたちつてとなにぬねのはひふへほまみむめもやゆよらりるれろわをん", "groups": ["あいうえおかきくけこ", "さしすせそたちつてと", "なにぬねのはひふへほ", "まみむめもやゆよ", "らりるれろわをん"] },
+    { "id": "dots", "title": "ドット", "icon": "🔴", "generator": "dots", "min": 1, "max": 100, "split": 10 }
   ]
 }
