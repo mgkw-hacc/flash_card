@@ -699,7 +699,7 @@ function exitFlash() {
 
 const QUIZ_COUNT = 3;
 const HINT_DELAY_MS = 2000;      // 問題を読み終えてから、ヒントを出すまで
-const REPEAT_HINT_MS = 6000;     // それでも答えないときに、問題文とヒントを繰り返す間隔
+const REPEAT_HINT_MS = 6000;     // それでも答えないときに、問題文を繰り返す間隔
 // まちがいの選択肢は、子どもが一目で見分けられる絵のセットから選ぶ
 const DISTRACTOR_DECKS = ['animals', 'fruits', 'vehicles'];
 
@@ -775,18 +775,16 @@ function askQuestion(q, qi, total) {
     let done = false, hintTimer = null, repeatTimer = null;
     const clear = () => { clearTimeout(hintTimer); clearInterval(repeatTimer); };
 
-    // 「こっちだよ！」：正解がはねて大きくなる。答えないあいだは問題文とヒントをくりかえす
+    // ヒントは動きだけ（声なし）：正解がはねて大きくなる。答えないあいだは問題文をくりかえす
     const showHint = (strong) => {
       if (done || !alive()) return clear();
       right.classList.add('hint');
       if (strong) wrong.classList.add('dim');
-      playPhrase('hint');
       if (repeatTimer) return;
-      repeatTimer = setInterval(async () => {
+      repeatTimer = setInterval(() => {
         if (done || !alive()) return clear();
         wrong.classList.add('dim');
-        const d = await speakQuestion(q);
-        setTimeout(() => { if (!done && alive()) playPhrase('hint'); }, d * 1000 + 300);
+        speakQuestion(q);
       }, REPEAT_HINT_MS);
     };
 
