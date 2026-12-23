@@ -12,7 +12,7 @@
 <section id="home" class="screen">
   <header class="top">
     <h1>⚡ フラッシュカード</h1>
-    <p class="sub">れんしゅうするセットをえらんでね。えらんだ じゅんばんに すすみます。</p>
+    <p class="sub">れんしゅうするセットを 3つ えらんでね。えらんだ じゅんばんに すすみます。</p>
   </header>
 
   <div id="deckGrid" class="deck-groups"></div>
@@ -25,6 +25,23 @@
       <output id="intervalOut"></output>
     </label>
     <label class="row">
+      <span>おなじカード</span>
+      <select id="setLaps"><option value="1">1しゅう</option><option value="2">2しゅう</option><option value="3">3しゅう</option></select>
+    </label>
+    <label class="row">
+      <span>くりかえし</span>
+      <select id="setReps"><option value="1">3カテゴリーを 1かい</option><option value="2">3カテゴリーを 2かい</option><option value="3">3カテゴリーを 3かい</option><option value="4">3カテゴリーを 4かい</option><option value="5">3カテゴリーを 5かい</option></select>
+    </label>
+    <label class="row">
+      <span>ぜんぶで</span>
+      <select id="setBlocks"><option value="1">1ブロック</option><option value="2">2ブロック</option><option value="3">3ブロック</option><option value="4">4ブロック</option><option value="5">5ブロック</option></select>
+    </label>
+    <label class="row">
+      <span>きゅうけい</span>
+      <select id="setRest"><option value="30">30びょう</option><option value="60">1ぷん</option><option value="120">2ふん</option><option value="180">3ぷん</option></select>
+    </label>
+    <p id="estimate" class="estimate"></p>
+    <label class="row">
       <span>おとのおおきさ</span>
       <input type="range" id="setVolume" min="0" max="1" step="0.05">
     </label>
@@ -33,7 +50,7 @@
       <label><input type="checkbox" id="setLabel"> なまえをひょうじ</label>
       <label><input type="checkbox" id="setVoice"> よみあげ</label>
       <label><input type="checkbox" id="setManual"> てめくり（タップでつぎへ）</label>
-      <label><input type="checkbox" id="setQuiz"> セットごとにクイズ（3もん）</label>
+      <label><input type="checkbox" id="setQuiz"> ブロックのおわりにクイズ（3もん）</label>
     </div>
   </div>
 
@@ -56,6 +73,7 @@
   <div class="ready-wrap">
     <p class="ready-title">きょうの カード</p>
     <ol id="readyList" class="ready-list"></ol>
+    <p id="readyEstimate" class="estimate"></p>
     <button id="startBtn" class="start-btn">スタート</button>
     <button id="configBtn" class="btn ghost">⚙ せっていをかえる</button>
   </div>

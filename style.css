@@ -57,7 +57,7 @@ button, input, select { font: inherit; color: inherit; }
 .row > span { width: 7.5em; flex: none; }
 .row input[type=range] { flex: 1; accent-color: var(--zunda); }
 .row input[type=text] { flex: 1; }
-.row output { width: 6.5em; text-align: right; font-variant-numeric: tabular-nums; }
+.row output { width: 7em; white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }
 .toggles { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-top: 8px; }
 .toggles input { accent-color: var(--zunda); width: 1.1em; height: 1.1em; vertical-align: -2px; }
 input[type=text], select {
@@ -232,3 +232,10 @@ input.short { flex: 0 0 5em !important; text-align: center; }
 .overlay-sub:empty { display: none; }
 .overlay-actions .btn { font-size: 1.15rem; padding: 12px 26px; }
 .overlay-actions .btn.big { font-size: 1.5rem; padding: 16px 40px; }
+
+/* ---- 時間のめやす・休憩 ---- */
+.estimate { margin: 0; text-align: center; font-weight: bold; color: var(--zunda-dark); }
+.settings .estimate { background: #eaf7e4; border-radius: 12px; padding: 10px; margin: 12px 0; }
+#counter { white-space: nowrap; }
+#overlayMsg.countdown { font-size: min(34vw, 40vh); line-height: 1.1; font-variant-numeric: tabular-nums; }
+@media (max-width: 480px) { .overlay-actions { flex-direction: column; align-items: center; } }
